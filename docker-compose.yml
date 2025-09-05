@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  zookeeper:
+    image: zookeeper:3.4.14
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOO_MY_ID: 1
+      ZOO_SERVERS: server.1=zookeeper:2888:3888
+    volumes:
+      - ./storm-config/zoo.cfg:/conf/zoo.cfg
+      - zookeeper-data:/data
+      - zookeeper-datalog:/datalog
+
+  nimbus:
+    image: storm:1.2.2
+    container_name: nimbus
+    command: storm nimbus
+    depends_on:
+      - zookeeper
+    ports:
+      - "6627:6627"
+    environment:
+      STORM_ZOOKEEPER_SERVERS: zookeeper
+    volumes:
+      - ./storm-config/storm.yaml:/conf/storm.yaml
+      - nimbus-data:/data
+
+  supervisor:
+    image: storm:1.2.2
+    container_name: supervisor
+    command: storm supervisor
+    depends_on:
+      - nimbus
+      - zookeeper
+    environment:
+      STORM_ZOOKEEPER_SERVERS: zookeeper
+      NIMBUS_HOST: nimbus
+    volumes:
+      - ./storm-config/storm.yaml:/conf/storm.yaml
+      - supervisor-data:/data
+
+  storm-ui:
+    image: storm:1.2.2
+    container_name: storm-ui
+    command: storm ui
+    depends_on:
+      - nimbus
+      - zookeeper
+    ports:
+      - "8080:8080"
+    environment:
+      STORM_ZOOKEEPER_SERVERS: zookeeper
+      NIMBUS_HOST: nimbus
+
+  solr:
+    image: solr:9.4.1
+    container_name: solr-neural-search-solr-1
+    ports:
+      - "8983:8983"
+    volumes:
+      - solr-data:/var/solr
+      - ./solr-config:/solr-config
+      - ./scripts/setup-solr-config.sh:/docker-entrypoint-initdb.d/setup-solr-config.sh
+    command:
+      - bash
+      - -c
+      - |
+        /docker-entrypoint-initdb.d/setup-solr-config.sh &
+        exec solr start -f -c
+
+  stormcrawler-app:
+    build: .
+    container_name: stormcrawler
+    depends_on:
+      - zookeeper
+      - nimbus
+      - supervisor
+      - solr
+    volumes:
+      - ./crawler-config:/app/config
+    environment:
+      ZOOKEEPER_HOST: zookeeper
+      NIMBUS_HOST: nimbus
+      SOLR_HOST: solr
+
+volumes:
+  zookeeper-data:
+  zookeeper-datalog:
+  nimbus-data:
+  supervisor-data:
+  solr-data:
